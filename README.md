@@ -203,7 +203,7 @@ make install
 
 To remove it, turn off Open at Login, quit the app and delete it from `/Applications`.
 
-On my three Macs the app takes 12 to 22 MB of memory and 5 to 10 ms of processor time for an answer. With a question every 20 seconds that is about half a minute of work a day.
+On my three Macs the app takes 12 to 22 MB of memory. Asked every 20 seconds, it needs 30 to 60 seconds of processor time a day, which is less than 0.1% of one core.
 
 ## Without a screen
 
