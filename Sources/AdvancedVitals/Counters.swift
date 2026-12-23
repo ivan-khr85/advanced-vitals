@@ -78,7 +78,7 @@ struct Meter {
 
     private struct Reading {
         let counters: Counters
-        let answer: Data
+        let vitals: Vitals
         let isGoodUntil: ContinuousClock.Instant
     }
 
@@ -88,13 +88,13 @@ struct Meter {
         last[reader].flatMap { Self.period.contains(now - $0.counters.time) ? $0.counters : nil }
     }
 
-    /// The last answer, as long as a busy Mac has better things to do than to measure again.
-    func answer(for reader: String, at now: ContinuousClock.Instant = .now) -> Data? {
-        last[reader].flatMap { now < $0.isGoodUntil ? $0.answer : nil }
+    /// The last numbers, as long as a busy Mac has better things to do than to measure again.
+    func vitals(for reader: String, at now: ContinuousClock.Instant = .now) -> Vitals? {
+        last[reader].flatMap { now < $0.isGoodUntil ? $0.vitals : nil }
     }
 
-    mutating func remember(_ answer: Data, _ counters: Counters, for reader: String, pause: Duration) {
-        last[reader] = Reading(counters: counters, answer: answer, isGoodUntil: counters.time + pause)
+    mutating func remember(_ vitals: Vitals, _ counters: Counters, for reader: String, pause: Duration) {
+        last[reader] = Reading(counters: counters, vitals: vitals, isGoodUntil: counters.time + pause)
         if last.count > Self.maximumReaders, let oldest = last.min(by: { $0.value.counters.time < $1.value.counters.time }) { last[oldest.key] = nil }
     }
 }

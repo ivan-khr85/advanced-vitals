@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Hardware
 import IOKit
 import IOKit.ps
 
@@ -41,6 +43,13 @@ struct Vitals: Encodable {
         let pressure: String
     }
 
+    struct Power: Encodable, Equatable {
+        /// What the whole Mac uses at this moment.
+        let watts: Double
+        /// What comes in from the power supply, with what goes into the battery. Zero on battery.
+        let incoming: Double?
+    }
+
     struct Battery: Encodable, Equatable {
         /// In percent.
         let charge: Int
@@ -49,6 +58,15 @@ struct Vitals: Encodable {
         /// What is left of the capacity of a new battery, in percent.
         let health: Int?
         let cycles: Int?
+        /// Missing on battery.
+        let charger: Charger?
+    }
+
+    struct Charger: Encodable, Equatable {
+        /// Tells one charger from another without giving away its serial number.
+        let id: String
+        let name: String
+        let watts: Int?
     }
 
     struct Network: Encodable, Equatable {
@@ -64,6 +82,8 @@ struct Vitals: Encodable {
     let processor: Processor
     let graphics: Graphics?
     let memory: Memory
+    /// Missing in a virtual machine.
+    var power: Power?
     let volumes: [Volume]
     let ssds: [SolidState]
     /// Null on a Mac without a battery.
@@ -82,9 +102,10 @@ extension Vitals {
             thermalState: Self.thermalState)
         graphics = .now
         memory = .now
+        battery = .now
+        power = .now(isPluggedIn: battery?.isPluggedIn ?? true)
         volumes = drives.volumes
         ssds = drives.ssds
-        battery = .now
         // The counters start again when an interface goes away.
         func speed(_ start: UInt64, _ end: UInt64) -> Double { end > start ? (Double(end - start) / seconds).rounded() : 0 }
         network = Network(
@@ -121,13 +142,13 @@ extension Vitals {
 
 extension Vitals.Processor {
     /// How long the numbers of a busy Mac stay good enough, because measuring again would only add to the load. Somebody who
-    /// asks every 20 seconds gets new ones every 20, 40 or 60: a pause ends well before the question that it has to let through.
+    /// asks every 5 seconds gets new ones every 5, 10 or 15: a pause ends well before the question that it has to let through.
     var pause: Duration {
         // The first second after a start or a sleep says too little about how busy the Mac is.
-        guard period >= 10 else { return .zero }
+        guard period >= 3 else { return .zero }
         return switch usage {
-        case 80...: .seconds(50)
-        case 50...: .seconds(25)
+        case 80...: .seconds(12)
+        case 50...: .seconds(7)
         default: .zero
         }
     }
@@ -165,12 +186,36 @@ extension Vitals.Memory {
     }
 }
 
+extension Vitals.Power {
+    private static let smc = SMCOpen()
+
+    static func now(isPluggedIn: Bool) -> Vitals.Power? {
+        guard let watts = read(SMCSystemPower), watts > 0 else { return nil }
+        return Vitals.Power(watts: watts, incoming: isPluggedIn ? read(SMCIncomingPower) : 0)
+    }
+
+    private static func read(_ power: SMCPower) -> Double? {
+        var watts: Float = 0
+        guard smc != 0, SMCReadPower(smc, power, &watts), watts >= 0 else { return nil }
+        return Double(watts).rounded(toPlaces: 1)
+    }
+}
+
 extension Vitals.Graphics {
     static var now: Vitals.Graphics? {
         let usage = RegistryEntry.services(ofClass: "IOAccelerator").compactMap {
             ($0["PerformanceStatistics"] as? [String: Any])?["Device Utilization %"] as? Int
         }
         return usage.max().map(Vitals.Graphics.init)
+    }
+}
+
+extension Vitals.Charger {
+    init(details: [String: Any]) {
+        watts = details["Watts"] as? Int
+        name = details["Name"] as? String ?? watts.map { "\($0)W charger" } ?? "Charger"
+        let marks = ["Manufacturer", "Model", "SerialString"].map { details[$0] as? String ?? "" } + [name]
+        id = SHA256.hash(data: Data(marks.joined(separator: "|").utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -184,10 +229,11 @@ extension Vitals.Battery {
         let device = RegistryEntry.services(ofClass: "AppleSmartBattery").first
         let details = device?["BatteryData"] as? [String: Any]
         func capacity(_ key: String) -> Double? { ((details?[key] ?? device?[key]) as? Int).flatMap { $0 > 0 ? Double($0) : nil } }
+        let isPluggedIn = battery[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
         return Vitals.Battery(
-            charge: charge, isCharging: battery[kIOPSIsChargingKey] as? Bool == true,
-            isPluggedIn: battery[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue,
-            health: health(now: capacity("NominalChargeCapacity"), new: capacity("DesignCapacity")), cycles: device?["CycleCount"] as? Int)
+            charge: charge, isCharging: battery[kIOPSIsChargingKey] as? Bool == true, isPluggedIn: isPluggedIn,
+            health: health(now: capacity("NominalChargeCapacity"), new: capacity("DesignCapacity")), cycles: device?["CycleCount"] as? Int,
+            charger: isPluggedIn ? (device?["AdapterDetails"] as? [String: Any]).map(Vitals.Charger.init) : nil)
     }
 
     /// Rounded down and at most 100, as System Settings shows it.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The configuration for Home Assistant, ready for this Mac: one request every 20 seconds feeds all its sensors.
+/// The configuration for Home Assistant, ready for this Mac: one request every 10 seconds feeds all its sensors.
 struct HomeAssistant {
     let address: Address
     let url: String
@@ -25,7 +25,7 @@ struct HomeAssistant {
             "  - resource: \(url)/v1/vitals",
             "    headers:",
             "      Authorization: !secret \(secret)",
-            "    scan_interval: 20",
+            "    scan_interval: 10",
             "    timeout: 20",
             "    sensor:",
         ]
@@ -44,6 +44,10 @@ struct HomeAssistant {
             Sensor(name: "memory", template: "value_json.memory.usage", options: percent + icon("memory")),
         ]
         if vitals.graphics != nil { sensors.append(Sensor(name: "graphics", template: "value_json.graphics.usage", options: percent + icon("expansion-card"))) }
+        if vitals.power != nil {
+            let watts = [("device_class", "power"), ("unit_of_measurement", "W"), ("state_class", "measurement")]
+            sensors.append(Sensor(name: "power", template: "value_json.power.watts", options: watts, isAvailable: "value_json.power is defined"))
+        }
         for volume in vitals.volumes {
             let found = find(volume.name, in: "volumes")
             sensors.append(Sensor(name: "\(volume.name) used", template: "\(found).usage", options: percent + icon("harddisk"), isAvailable: volume.isStartupDisk ? nil : exists(volume.name, in: "volumes")))
@@ -79,7 +83,8 @@ struct HomeAssistant {
     private func yaml(_ sensor: Sensor) -> [String] {
         let id = Address(name: "", host: "\(address.key) \(sensor.name)").key
         var lines = ["      - name: \(quoted("\(address.name) \(sensor.name)"))", "        unique_id: advanced_vitals_\(id)", "        value_template: \(quoted("{{ \(sensor.template) }}"))"]
-        if let isAvailable = sensor.isAvailable { lines.append("        availability: \(quoted("{{ \(isAvailable) }}"))") }
+        // Home Assistant has no value_json while the Mac sleeps, and would log an error at every request
+        if let isAvailable = sensor.isAvailable { lines.append("        availability: \(quoted("{{ value_json is defined and \(isAvailable) }}"))") }
         return lines + sensor.options.map { "        \($0): \($1 == "%" ? quoted($1) : $1)" }
     }
 

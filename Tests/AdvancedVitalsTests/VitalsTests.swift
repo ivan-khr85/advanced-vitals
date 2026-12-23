@@ -29,8 +29,8 @@ struct MeterTests {
 
     @Test func givesEveryReaderTheirOwnAverages() {
         var meter = Meter()
-        meter.remember(Data(), counters(secondsAgo: 60), for: "a", pause: .zero)
-        meter.remember(Data(), counters(secondsAgo: 5), for: "b", pause: .zero)
+        meter.remember(.sample, counters(secondsAgo: 60), for: "a", pause: .zero)
+        meter.remember(.sample, counters(secondsAgo: 5), for: "b", pause: .zero)
         #expect(meter.start(for: "a", at: now) == counters(secondsAgo: 60))
         #expect(meter.start(for: "b", at: now) == counters(secondsAgo: 5))
         #expect(meter.start(for: "c", at: now) == nil)
@@ -38,26 +38,26 @@ struct MeterTests {
 
     @Test(arguments: [0.2, 901]) func startsAgainWhenTheLastRequestIsTooCloseOrTooOld(seconds: Double) {
         var meter = Meter()
-        meter.remember(Data(), counters(secondsAgo: seconds), for: "a", pause: .zero)
+        meter.remember(.sample, counters(secondsAgo: seconds), for: "a", pause: .zero)
         #expect(meter.start(for: "a", at: now) == nil)
     }
 
     @Test func forgetsTheReaderWhoAskedLongestAgo() {
         var meter = Meter()
-        for reader in 0..<40 { meter.remember(Data(), counters(secondsAgo: Double(100 - reader)), for: "\(reader)", pause: .zero) }
+        for reader in 0..<40 { meter.remember(.sample, counters(secondsAgo: Double(100 - reader)), for: "\(reader)", pause: .zero) }
         #expect(meter.start(for: "0", at: now) == nil)
         #expect(meter.start(for: "39", at: now) != nil)
     }
 
     @Test func repeatsTheLastAnswerOnlyDuringThePause() {
         var meter = Meter()
-        meter.remember(Data("a".utf8), counters(secondsAgo: 40), for: "a", pause: .seconds(50))
-        meter.remember(Data("b".utf8), counters(secondsAgo: 40), for: "b", pause: .seconds(30))
-        meter.remember(Data("c".utf8), counters(secondsAgo: 0), for: "c", pause: .zero)
-        #expect(meter.answer(for: "a", at: now) == Data("a".utf8))
-        #expect(meter.answer(for: "b", at: now) == nil)
-        #expect(meter.answer(for: "c", at: now) == nil)
-        #expect(meter.answer(for: "d", at: now) == nil)
+        meter.remember(.sample, counters(secondsAgo: 40), for: "a", pause: .seconds(50))
+        meter.remember(.sample, counters(secondsAgo: 40), for: "b", pause: .seconds(30))
+        meter.remember(.sample, counters(secondsAgo: 0), for: "c", pause: .zero)
+        #expect(meter.vitals(for: "a", at: now)?.json == Vitals.sample.json)
+        #expect(meter.vitals(for: "b", at: now) == nil)
+        #expect(meter.vitals(for: "c", at: now) == nil)
+        #expect(meter.vitals(for: "d", at: now) == nil)
         #expect(meter.start(for: "a", at: now) == counters(secondsAgo: 40))
     }
 
@@ -65,12 +65,12 @@ struct MeterTests {
         Vitals.Processor(usage: usage, period: period, load: [], thermalState: "nominal").pause / .seconds(1)
     }
 
-    /// Two seconds either way don't change how often somebody gets new numbers who asks every 20.
-    @Test(arguments: [(12.0, 20.0), (49.9, 20), (50, 40), (79.9, 40), (80, 60), (100, 60)])
+    /// More than a second either way doesn't change how often somebody gets new numbers who asks every 5.
+    @Test(arguments: [(12.0, 5.0), (49.9, 5), (50, 10), (79.9, 10), (80, 15), (100, 15)])
     func measuresLessOftenOnABusyMac(usage: Double, seconds: Double) {
-        let pause = pause(usage: usage, period: 20)
-        #expect([20.0, 40, 60].first { $0 - 2 > pause } == seconds)
-        #expect([20.0, 40, 60].first { $0 + 2 > pause } == seconds)
+        let pause = pause(usage: usage, period: 5)
+        #expect([5.0, 10, 15].first { $0 - 1.5 > pause } == seconds)
+        #expect([5.0, 10, 15].first { $0 + 1.5 > pause } == seconds)
     }
 
     @Test func doesNotTrustTheFirstSecond() {
@@ -97,6 +97,37 @@ struct DriveTests {
     }
 }
 
+struct PowerTests {
+    /// Between a sleeping laptop and a Mac Studio at full load.
+    @Test func makesSenseWhenThereIsAny() {
+        guard let power = Vitals.Power.now(isPluggedIn: true) else { return }
+        #expect(power.watts > 0 && power.watts < 600)
+        #expect(Vitals.Power.now(isPluggedIn: false)?.incoming == 0)
+    }
+
+    @Test(arguments: [(2.34, 1), (87.2, 0)])
+    func showsTenthsOnlyWhenTheyMatter(watts: Double, digits: Int) {
+        #expect(Vitals.Power(watts: watts, incoming: nil).line == "\(watts.formatted(.number.precision(.fractionLength(digits)))) W")
+    }
+}
+
+struct ChargerTests {
+    private let details: [String: Any] = ["Name": "96W USB-C Power Adapter", "Watts": 94, "SerialString": "C4H1234567890", "Manufacturer": "Apple Inc.", "Model": "0x7002"]
+
+    @Test func isTheSameEveryTimeButKeepsItsSerialNumberToItself() {
+        let charger = Vitals.Charger(details: details)
+        #expect(charger == Vitals.Charger(details: details))
+        #expect(charger.name == "96W USB-C Power Adapter" && charger.watts == 94)
+        #expect(!"\(charger)".contains("C4H"))
+        #expect(charger.id != Vitals.Charger(details: details.merging(["SerialString": "C4H0987654321"]) { $1 }).id)
+    }
+
+    @Test func hasANameEvenWhenItDoesNotTellIt() {
+        #expect(Vitals.Charger(details: ["Watts": 60]).name == "60W charger")
+        #expect(Vitals.Charger(details: [:]).name == "Charger")
+    }
+}
+
 struct BatteryTests {
     @Test func roundsHealthDownAndStopsAtAHundred() {
         #expect(Vitals.Battery.health(now: 5436, new: 6075) == 89)
@@ -120,10 +151,10 @@ struct JSONTests {
         }
         collect(try JSONSerialization.jsonObject(with: Vitals.sample.json), "")
         #expect(fields == [
-            "app", "time", "battery.charge", "battery.cycles", "battery.health", "battery.isCharging", "battery.isPluggedIn", "graphics.usage",
+            "app", "time", "battery.charge", "battery.charger.id", "battery.charger.name", "battery.charger.watts", "battery.cycles", "battery.health", "battery.isCharging", "battery.isPluggedIn", "graphics.usage",
             "mac.chip", "mac.cores", "mac.macOS", "mac.model", "mac.startedAt", "memory.pressure", "memory.size", "memory.swapUsed", "memory.usage", "memory.used",
             "network.bytesReceived", "network.bytesSent", "network.receivedPerSecond", "network.sentPerSecond",
-            "processor.load", "processor.period", "processor.thermalState", "processor.usage",
+            "power.incoming", "power.watts", "processor.load", "processor.period", "processor.thermalState", "processor.usage",
             "ssds[].bytesRead", "ssds[].bytesWritten", "ssds[].isHealthy", "ssds[].isInternal", "ssds[].mediaErrors", "ssds[].model", "ssds[].name",
             "ssds[].powerCycles", "ssds[].powerOnHours", "ssds[].spare", "ssds[].spareThreshold", "ssds[].unsafeShutdowns", "ssds[].wear",
             "volumes[].free", "volumes[].isStartupDisk", "volumes[].name", "volumes[].size", "volumes[].usage",
@@ -147,6 +178,8 @@ struct MetricsTests {
         #expect(lines.contains("mac_cpu_seconds_total{mode=\"user\"} 1.5"))
         #expect(lines.contains("mac_ssd_wear_ratio{ssd=\"Macintosh HD\",model=\"APPLE SSD\"} 0.04"))
         #expect(lines.contains("mac_battery_charge_ratio 0.8"))
+        #expect(lines.contains("mac_power_watts 27.7"))
+        #expect(lines.contains("mac_incoming_power_watts 29.1"))
         #expect(Metrics.sample.hasSuffix("\n"))
     }
 
@@ -170,6 +203,14 @@ struct HomeAssistantTests {
         let text = HomeAssistant(address: address, url: "http://localhost:1").configuration(for: .desktop)
         #expect(!text.contains("battery"))
         #expect(!text.contains("graphics"))
+        #expect(!text.contains("power"))
+        #expect(HomeAssistant(address: address, url: "http://localhost:1").configuration(for: .sample).contains("value_json.power.watts"))
+    }
+
+    @Test func logsNoErrorsWhileTheMacSleeps() {
+        let lines = HomeAssistant(address: address, url: "http://localhost:1").configuration(for: .sample).split(separator: "\n").filter { $0.contains("availability:") }
+        #expect(!lines.isEmpty)
+        #expect(lines.allSatisfy { $0.contains("{{ value_json is defined and ") })
     }
 
     @Test func survivesQuotesInTheNameOfADisk() {
@@ -184,20 +225,25 @@ struct HomeAssistantTests {
 }
 
 extension Vitals {
-    static let sample = example(battery: Battery(charge: 80, isCharging: false, isPluggedIn: true, health: 89, cycles: 180), graphics: Graphics(usage: 7))
-    static let desktop = example(battery: nil, graphics: nil)
+    static let sample = example(battery: .sample, graphics: Graphics(usage: 7), power: Power(watts: 27.7, incoming: 29.1))
+    static let desktop = example(battery: nil, graphics: nil, power: nil)
 
-    private static func example(battery: Battery?, graphics: Graphics?) -> Vitals {
+    private static func example(battery: Battery?, graphics: Graphics?, power: Power?) -> Vitals {
         Vitals(
             time: Date(timeIntervalSince1970: 1_800_000_000), app: "1.0", mac: .sample,
             processor: Processor(usage: 23.4, period: 60, load: [4.3, 5, 6], thermalState: "nominal"), graphics: graphics, memory: .sample,
-            volumes: Drives.sampleVolumes, ssds: [.sample], battery: battery,
+            power: power, volumes: Drives.sampleVolumes, ssds: [.sample], battery: battery,
             network: Network(bytesReceived: 5_000_000_000, bytesSent: 1000, receivedPerSecond: 10, sentPerSecond: 5))
     }
 }
 
 extension Vitals.Mac {
     static let sample = Vitals.Mac(model: "Mac1,1", chip: "Apple M9", cores: 10, macOS: "27.2", startedAt: Date(timeIntervalSince1970: 1_790_000_000))
+}
+
+private extension Vitals.Battery {
+    static let sample = Vitals.Battery(
+        charge: 80, isCharging: false, isPluggedIn: true, health: 89, cycles: 180, charger: Vitals.Charger(details: ["Name": "96W USB-C Power Adapter", "Watts": 94]))
 }
 
 extension Vitals.Memory {
@@ -219,6 +265,6 @@ extension SolidState {
 extension Metrics {
     static let sample = text(
         counters: Counters(time: .now, ticks: Ticks(user: 150, system: 50, idle: 800, nice: 0), traffic: Traffic(received: 5_000_000_000, sent: 1)),
-        mac: .sample, load: [1, 2, 3], thermalState: "nominal", graphics: Vitals.Graphics(usage: 7), memory: .sample, volumes: Drives.sampleVolumes,
-        ssds: [.sample], battery: Vitals.Battery(charge: 80, isCharging: false, isPluggedIn: true, health: 89, cycles: 180))
+        mac: .sample, load: [1, 2, 3], thermalState: "nominal", graphics: Vitals.Graphics(usage: 7), memory: .sample,
+        power: Vitals.Power(watts: 27.7, incoming: 29.1), volumes: Drives.sampleVolumes, ssds: [.sample], battery: .sample)
 }

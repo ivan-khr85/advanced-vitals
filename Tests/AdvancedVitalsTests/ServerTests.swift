@@ -185,14 +185,21 @@ struct LocalNetworkTests {
 
     @Test func repeatsTheLastAnswerWhileTheMacIsBusy() async throws {
         try await withServer(token: token, pause: .seconds(3)) { port in
-            let first = try await ask("/v1/vitals", port, authorization: "Bearer \(token.text)").1
+            /// Everything but the power, which is new every time.
+            func answer() async throws -> NSDictionary {
+                let json = try JSONSerialization.jsonObject(with: try await ask("/v1/vitals", port, authorization: "Bearer \(token.text)").1)
+                var fields = try #require(json as? [String: Any])
+                fields["power"] = nil
+                return fields as NSDictionary
+            }
+            let first = try await answer()
             try await Task.sleep(for: .seconds(1.5))
-            let second = try await ask("/v1/vitals", port, authorization: "Bearer \(token.text)").1
+            let second = try await answer()
             #expect(second == first)
             let stranger = try await ask("/v1/vitals", port, authorization: "Bearer wrong").0
             #expect(stranger == 401)
             try await Task.sleep(for: .seconds(2))
-            let third = try await ask("/v1/vitals", port, authorization: "Bearer \(token.text)").1
+            let third = try await answer()
             #expect(third != first)
         }
     }
@@ -205,6 +212,21 @@ struct LocalNetworkTests {
             try await Task.sleep(for: .milliseconds(300))
             let status = try await ask("/health", port).0
             #expect(status == 200)
+        }
+    }
+
+    /// Home Assistant restarts or loses its network in the middle of a request.
+    @Test func doesNotMindReadersWhoLeave() async throws {
+        try await withServer(token: token) { port in
+            let question = Data("GET /v1/vitals HTTP/1.1\r\nAuthorization: Bearer \(token.text)\r\n\r\n".utf8)
+            for _ in 0..<10 {
+                let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+                connection.start(queue: .global())
+                connection.send(content: question, completion: .contentProcessed { _ in connection.forceCancel() })
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            let (status, data, _) = try await ask("/v1/vitals", port, authorization: "Bearer \(token.text)")
+            #expect(status == 200 && !data.isEmpty)
         }
     }
 

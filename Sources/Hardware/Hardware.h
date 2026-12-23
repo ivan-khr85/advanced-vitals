@@ -1,5 +1,5 @@
-// Two public interfaces of macOS that Swift can't use directly, because their headers belong to no module and rely on
-// macros.
+// Interfaces of macOS that Swift can't use directly: the headers of the first two belong to no module and rely on macros, and
+// the last one has no header.
 #pragma once
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOCFPlugIn.h>
@@ -7,6 +7,7 @@
 #include <IOKit/storage/nvme/NVMeSMARTLibExternal.h>
 #include <net/if.h>
 #include <net/if_mib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/sysctl.h>
 
@@ -71,4 +72,58 @@ static inline bool NVMeReadHealth(io_service_t drive, NVMeHealth *health) {
     if (smart) (*smart)->Release(smart);
     IODestroyPlugInInterface(plugIn);
     return answered;
+}
+
+/// A question to the SMC, the controller that watches over the power supply and the fans, and its answer. Apple has never
+/// documented it, but every app that shows the power of a Mac asks like this, and it needs no administrator.
+typedef struct {
+    uint32_t key;
+    struct {
+        uint8_t major, minor, build, reserved;
+        uint16_t release;
+    } version;
+    struct {
+        uint16_t version, length;
+        uint32_t cpu, gpu, memory;
+    } limits;
+    struct {
+        uint32_t size, type;
+        uint8_t attributes;
+    } info;
+    uint8_t result, status, command;
+    uint32_t index;
+    uint8_t bytes[32];
+} SMCMessage;
+
+/// Zero when there is no SMC, for example in a virtual machine.
+static inline io_connect_t SMCOpen(void) {
+    io_connect_t smc = IO_OBJECT_NULL;
+    io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
+    if (service == IO_OBJECT_NULL) return IO_OBJECT_NULL;
+    if (IOServiceOpen(service, mach_task_self(), 0, &smc) != kIOReturnSuccess) smc = IO_OBJECT_NULL;
+    IOObjectRelease(service);
+    return smc;
+}
+
+static inline bool SMCAsk(io_connect_t smc, SMCMessage question, SMCMessage *answer) {
+    size_t size = sizeof *answer;
+    return IOConnectCallStructMethod(smc, 2, &question, sizeof question, answer, &size) == kIOReturnSuccess && answer->result == 0;
+}
+
+/// In watts.
+typedef enum : uint32_t {
+    SMCSystemPower = 'PSTR',
+    /// What comes in from the power supply. On a laptop that is also what charges the battery.
+    SMCIncomingPower = 'PDTR',
+} SMCPower;
+
+static inline bool SMCReadPower(io_connect_t smc, SMCPower power, float *watts) {
+    enum { readBytes = 5, readInfo = 9 };
+    SMCMessage question = {.key = power, .command = readInfo}, answer = {0};
+    if (!SMCAsk(smc, question, &answer) || answer.info.type != 'flt ' || answer.info.size != sizeof *watts) return false;
+    question.info = answer.info;
+    question.command = readBytes;
+    if (!SMCAsk(smc, question, &answer)) return false;
+    memcpy(watts, answer.bytes, sizeof *watts);
+    return true;
 }

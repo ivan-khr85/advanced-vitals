@@ -160,24 +160,28 @@ actor Server {
                 return .problem(.unauthorized, "The request needs the header Authorization: Bearer <token>")
             }
             if request.path == "/metrics" { return .metrics(Metrics.text(counters: .now, drives: .now)) }
-            return .json(await answer(for: reader))
+            return .json(await vitals(for: reader).json)
         default:
             return .problem(.notFound, "There are /v1/vitals and /metrics")
         }
     }
 
     /// The averages since this reader's previous numbers. For a new one they take a second to measure.
-    private func answer(for reader: String) async -> Data {
-        if let answer = meter.answer(for: reader) { return answer }
+    private func vitals(for reader: String) async -> Vitals {
+        if var vitals = meter.vitals(for: reader) {
+            // The power changes within seconds, and reading it costs next to nothing.
+            vitals.power = .now(isPluggedIn: vitals.battery?.isPluggedIn ?? true)
+            return vitals
+        }
         var start = meter.start(for: reader)
         if start == nil {
             start = .now
             try? await Task.sleep(for: .seconds(1))
         }
         let end = Counters.now
-        let vitals = Vitals(from: start ?? end, to: end, drives: .now), answer = vitals.json
-        meter.remember(answer, end, for: reader, pause: pause(vitals.processor))
-        return answer
+        let vitals = Vitals(from: start ?? end, to: end, drives: .now)
+        meter.remember(vitals, end, for: reader, pause: pause(vitals.processor))
+        return vitals
     }
 }
 

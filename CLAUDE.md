@@ -7,7 +7,7 @@ A macOS menu bar app in Swift 6, built with Swift Package Manager, without depen
 - `Vitals.swift` is the answer of the API. Its field names are a promise to everybody who reads `/v1/vitals`: add fields, never rename or remove them. A test keeps the list.
 - `Counters.swift` has everything that only grows. Averages are the difference of two readings, and `Meter` keeps the last one of every reader. While the Mac is busy it gives out the last answer again (`Vitals.Processor.pause`). Nothing runs between the requests, so don't add timers.
 - `Drives.swift` finds the disks and asks the SSDs. An SSD is asked every 12 hours at most, for the menu and the API together.
-- `Sources/Hardware/Hardware.h` holds the two interfaces of macOS that Swift can't call by itself.
+- `Sources/Hardware/Hardware.h` holds the interfaces of macOS that Swift can't call by itself. The SMC, which knows the power, is undocumented: when it doesn't answer, the number is left out.
 - `Server.swift` answers over HTTP. Every answer with numbers needs the token, and requests from outside the local network are dropped before they are read. New paths follow the same rules and get tests in `ServerTests.swift`.
 - The app keeps only a fingerprint of the token. Never store, log or print the token itself, except once when it is made.
 - No serial numbers, no names of people, computers or networks in the answers, logs, screenshots or release notes.

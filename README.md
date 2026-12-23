@@ -2,9 +2,9 @@
 
 # Advanced Vitals
 
-See how your Mac is doing, and let Home Assistant, Prometheus or your own script see it too. Advanced Vitals is a macOS menu bar app that shows the processor, memory, free space, battery and how worn out every SSD is, external ones included.
+See how your Mac is doing, and let Home Assistant, Prometheus or your own script see it too. Advanced Vitals is a macOS menu bar app that shows the processor, memory, power in watts, free space, battery and how worn out every SSD is, external ones included.
 
-<img src="docs/menu.png" width="347" alt="The menu: processor, memory, battery, free space, SSD wear and who may read the numbers">
+<img src="docs/menu.png" width="347" alt="The menu: processor, memory, power, free space, SSD wear and who may read the numbers">
 
 I have a few Macs at home, one of them without a monitor, and I wanted their load and the wear of their SSDs in Home Assistant. The app works without Home Assistant just as well: other tools read the same numbers over a small HTTP API, or you only look at the menu.
 
@@ -28,9 +28,18 @@ They stay in the menu until you choose otherwise under Share the Numbers:
 
 ### Home Assistant
 
-Copy Configuration for Home Assistant copies the whole configuration for this Mac: load, memory, every disk and SSD, battery, network and when the Mac started. Put it into `configuration.yaml`, the token into `secrets.yaml`, and restart Home Assistant. One request every 20 seconds feeds all the sensors. I use it with Home Assistant 2026.12.
+Copy Configuration for Home Assistant copies the whole configuration for this Mac: load, memory, power, every disk and SSD, battery, network and when the Mac started. Put it into `configuration.yaml`, the token into `secrets.yaml`, and restart Home Assistant. One request every 10 seconds feeds all the sensors. I use it with Home Assistant 2026.12.
 
 The address ends in `.local`. If your Home Assistant can't find such names, put the IP address of the Mac there.
+
+The app never sends anything by itself, so it doesn't matter to the Mac whether Home Assistant is running. The other way round, the sensors are unavailable while the Mac sleeps or is away, and Home Assistant writes an error into its log every time it asks in vain. This keeps the log clean:
+
+```yaml
+logger:
+  filters:
+    homeassistant.components.rest.data:
+      - 'fetching data: http://\S+:48257/'
+```
 
 An automation that warns you about a worn out SSD:
 
@@ -100,9 +109,14 @@ vitals --help
 
 ```json
 {
-  "app": "0.1.0",
+  "app": "0.2.0",
   "battery": {
     "charge": 80,
+    "charger": {
+      "id": "3b0c44aa",
+      "name": "96W USB-C Power Adapter",
+      "watts": 94
+    },
     "cycles": 180,
     "health": 89,
     "isCharging": false,
@@ -131,13 +145,17 @@ vitals --help
     "receivedPerSecond": 4200775,
     "sentPerSecond": 236876
   },
+  "power": {
+    "incoming": 29.1,
+    "watts": 27.7
+  },
   "processor": {
     "load": [
       3.56,
       4.09,
       14.6
     ],
-    "period": 20,
+    "period": 10,
     "thermalState": "nominal",
     "usage": 42.9
   },
@@ -175,7 +193,9 @@ vitals --help
 
 - Sizes are in bytes, everything called `usage`, `wear`, `spare`, `charge` or `health` is in percent.
 - `processor.usage` and the network speeds are averages since the numbers you got before, so nothing is lost between two requests. The first request takes a second longer, and `processor.period` says how long the average is.
-- A busy Mac measures less often. After a reading above 50% of the processor the app repeats that answer for 25 seconds, above 80% for 50 seconds, and `time` says when it was measured. A program that asks every 20 seconds gets new numbers every 20, 40 or 60 seconds. `/metrics` is measured every time.
+- A busy Mac measures less often. After a reading above 50% of the processor the app repeats that answer for 7 seconds, above 80% for 12 seconds, and `time` says when it was measured. Only `power` is new every time, because reading it costs next to nothing. A program that asks every 5 seconds gets new numbers every 5, 10 or 15 seconds. `/metrics` is measured every time.
+- `power.watts` is what the whole Mac uses at that moment, as the Mac measures it itself. `power.incoming` is what comes in from the power supply, with what charges the battery, and 0 on battery. What the power supply loses on the way from the socket isn't in either.
+- `battery.charger` is missing on battery. Its `id` tells one charger from another, for example the one at your desk, and is made from the serial number without giving it away.
 - `battery` is missing on a Mac without a battery.
 - New versions can add fields to `/v1`, but they don't rename or remove any.
 
@@ -203,7 +223,7 @@ make install
 
 To remove it, turn off Open at Login, quit the app and delete it from `/Applications`.
 
-On my three Macs the app takes 12 to 22 MB of memory. Asked every 20 seconds, it needs 30 to 60 seconds of processor time a day, which is less than 0.1% of one core.
+On my three Macs the app takes 12 to 22 MB of memory. Asked every 5 seconds, it needs about 3 minutes of processor time a day (160 to 215 seconds, measured over ten hours), which is 0.2% of one core.
 
 ## Without a screen
 
@@ -222,7 +242,7 @@ defaults write io.github.ivan-khr85.advanced-vitals sharing network
 
 ## Similar projects
 
-- [macmon](https://github.com/vladkens/macmon) runs in Terminal, shows power and temperatures too, and has an HTTP server.
+- [macmon](https://github.com/vladkens/macmon) runs in Terminal, shows the power of every part of the chip and temperatures, and has an HTTP server.
 - [Stats](https://github.com/exelban/stats) shows much more in the menu bar.
 - [node_exporter](https://github.com/prometheus/node_exporter) is the usual choice for servers with Prometheus.
 - [smartmontools](https://www.smartmontools.org) reads everything an SSD says about itself.

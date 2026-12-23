@@ -18,6 +18,7 @@ final class VitalsMenu: NSObject, NSMenuDelegate {
     /// The lines that change while the menu is open.
     private var processor: NSMenuItem?
     private var memory: NSMenuItem?
+    private var power: NSMenuItem?
     private var battery: NSMenuItem?
     private var volumes: [NSMenuItem] = []
     private var status: NSMenuItem?
@@ -73,6 +74,7 @@ final class VitalsMenu: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         processor = add(Line("Processor", "…"), #selector(openActivityMonitor))
         memory = add(Line("Memory", vitals.memory.line), #selector(openActivityMonitor))
+        power = vitals.power.map { add(Line("Power", $0.line), #selector(openActivityMonitor)) }
         battery = vitals.battery.map { add(Line("Battery", $0.line), #selector(openBatterySettings)) }
 
         menu.addItem(.sectionHeader(title: "Free Space"))
@@ -109,6 +111,7 @@ final class VitalsMenu: NSObject, NSMenuDelegate {
     private func update(_ vitals: Vitals) {
         processor?.show(Line("Processor", vitals.processor.line))
         memory?.show(Line("Memory", vitals.memory.line))
+        if let line = vitals.power?.line { power?.show(Line("Power", line)) }
         if let line = vitals.battery?.line { battery?.show(Line("Battery", line)) }
         // A disk that came or went is there the next time.
         guard volumes.count == vitals.volumes.count else { return }

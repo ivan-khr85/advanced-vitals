@@ -8,13 +8,15 @@ enum Metrics {
     }
 
     static func text(counters: Counters, drives: Drives) -> String {
-        text(counters: counters, mac: .current, load: Vitals.load, thermalState: Vitals.thermalState, graphics: .now, memory: .now, volumes: drives.volumes,
-             ssds: drives.ssds, battery: .now)
+        let battery = Vitals.Battery.now
+        return text(
+            counters: counters, mac: .current, load: Vitals.load, thermalState: Vitals.thermalState, graphics: .now, memory: .now,
+            power: .now(isPluggedIn: battery?.isPluggedIn ?? true), volumes: drives.volumes, ssds: drives.ssds, battery: battery)
     }
 
     static func text(
         counters: Counters, mac: Vitals.Mac, load: [Double], thermalState: String, graphics: Vitals.Graphics?, memory: Vitals.Memory,
-        volumes: [Volume], ssds: [SolidState], battery: Vitals.Battery?
+        power: Vitals.Power?, volumes: [Volume], ssds: [SolidState], battery: Vitals.Battery?
     ) -> String {
         var text = ""
         func add(_ name: String, _ kind: Kind, _ help: String, _ samples: [([(String, String)], Double)]) {
@@ -44,6 +46,9 @@ enum Metrics {
         add("memory_used_bytes", .gauge, "Memory of apps, wired and compressed memory, as in Activity Monitor.", Double(memory.used))
         add("memory_pressure", .gauge, "0 normal, 1 warning, 2 critical.", ["normal", "warning", "critical"].firstIndex(of: memory.pressure).map(Double.init))
         add("swap_used_bytes", .gauge, "Memory moved to the disk.", Double(memory.swapUsed))
+
+        add("power_watts", .gauge, "What the whole Mac uses right now.", power?.watts)
+        add("incoming_power_watts", .gauge, "What comes in from the power supply right now, 0 on battery.", power?.incoming)
 
         add("volume_size_bytes", .gauge, "Size of a disk.", volumes.map { ([("volume", $0.name)], Double($0.size)) })
         add("volume_free_bytes", .gauge, "Free space of a disk.", volumes.map { ([("volume", $0.name)], Double($0.free)) })

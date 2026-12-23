@@ -13,6 +13,10 @@ extension Vitals.Memory {
     }
 }
 
+extension Vitals.Power {
+    var line: String { "\(watts.formatted(.number.precision(.fractionLength(watts < 10 ? 1 : 0)))) W" }
+}
+
 extension Vitals.Battery {
     var line: String {
         let state = isCharging ? ", charging" : isPluggedIn ? ", plugged in" : ""
