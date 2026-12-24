@@ -31,6 +31,8 @@ Publish only when the owner asks for it.
 4. `make dist` builds the app for Apple silicon, signs it with Developer ID, has Apple notarize it and leaves the dmg, the zip and `SHA256SUMS` in `build/`. It needs Xcode, signed in to the owner's Apple Account.
 5. Commit, tag the commit `vX.Y.Z` and push both.
 6. Create the release with `gh release create vX.Y.Z`, the dmg, the zip, `SHA256SUMS` and the release notes.
+7. In the repository `ivan-khr85/homebrew-tap`, set `version` and `sha256` (the dmg's line in `SHA256SUMS`) in
+   `Casks/advanced-vitals.rb`, check it with `brew style`, commit and push. Without this `brew upgrade` stays on the old version.
 
 `icon/AppIcon.icns` is drawn from `AppIcon.svg`, and from `AppIcon-small.svg` for 16 and 32 pixels.
 

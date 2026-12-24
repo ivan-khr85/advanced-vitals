@@ -4,6 +4,12 @@
 
 See how your Mac is doing, and let Home Assistant, Prometheus or your own script see it too. Advanced Vitals is a macOS menu bar app that shows the processor, memory, power in watts, free space, battery and how worn out every SSD is, external ones included.
 
+```sh
+brew install ivan-khr85/tap/advanced-vitals
+```
+
+For Apple silicon and macOS 26 or later. [Other ways to install](#install)
+
 <img src="docs/menu.png" width="347" alt="The menu: processor, memory, power, free space, SSD wear and who may read the numbers">
 
 I have a few Macs at home, one of them without a monitor, and I wanted their load and the wear of their SSDs in Home Assistant. The app works without Home Assistant just as well: other tools read the same numbers over a small HTTP API, or you only look at the menu.
@@ -211,7 +217,9 @@ vitals --help
 
 You need a Mac with Apple silicon and macOS 26 or later.
 
-Download the dmg from the [latest release](https://github.com/ivan-khr85/advanced-vitals/releases/latest), open it, drag Advanced Vitals to Applications and open it from there. From then on it opens when you log in; Open at Login in the menu turns that off. I use it on macOS 27.2 and 27.3 and haven't tried it on macOS 26.
+With [Homebrew](https://brew.sh), run `brew install ivan-khr85/tap/advanced-vitals` and open Advanced Vitals from Applications.
+
+Or download the dmg from the [latest release](https://github.com/ivan-khr85/advanced-vitals/releases/latest), open it, drag Advanced Vitals to Applications and open it from there. From then on it opens when you log in; Open at Login in the menu turns that off. I use it on macOS 27.2 and 27.3 and haven't tried it on macOS 26.
 
 Or build it yourself with Apple's Command Line Tools (`xcode-select --install`):
 
@@ -221,7 +229,7 @@ cd advanced-vitals
 make install
 ```
 
-To remove it, turn off Open at Login, quit the app and delete it from `/Applications`.
+To remove it, turn off Open at Login, quit the app and delete it from `/Applications`, or run `brew uninstall --zap advanced-vitals` if you installed it with Homebrew.
 
 On my three Macs the app takes 12 to 22 MB of memory. Asked every 5 seconds, it needs about 3 minutes of processor time a day (160 to 215 seconds, measured over ten hours), which is 0.2% of one core.
 
